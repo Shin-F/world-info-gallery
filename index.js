@@ -857,14 +857,21 @@ async function relinkWorldReferences(oldName, newName) {
         touched++;
     }
 
-    // Character primary books
+    // Character primary books using merge-attributes
     for (const ch of [...(ctx.characters ?? [])]) {
         if (ch?.data?.extensions?.world !== oldName) continue;
-        ch.data.extensions.world = newName;
-        touched++;
         try {
-            if (typeof ctx.createOrEditCharacter === 'function') await ctx.createOrEditCharacter(ch, ch.avatar);
-            else ctx.saveCharacterDebounced?.(ch);
+            const res = await fetch('/api/characters/merge-attributes', {
+                method: 'POST',
+                headers: ctx.getRequestHeaders(),
+                body: JSON.stringify({
+                    avatar: ch.avatar,
+                    data: { extensions: { world: newName } },
+                }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            ch.data.extensions.world = newName;
+            touched++;
         } catch (e) { console.warn(`[${MODULE_NAME}] character relink save failed`, e); }
     }
 
@@ -1154,11 +1161,31 @@ async function assignPersona(avatarId, name, remove = false) {
 
 async function assignCharacter(ch, name, kind, remove = false) {
     if (kind === 'primary') {
-        ch.data.extensions.world = remove ? '' : name;
+		// ch.data.extensions.world = remove ? '' : name;        
+        const world = remove ? '' : name;
         try {
-            if (typeof ctx.createOrEditCharacter === 'function') await ctx.createOrEditCharacter(ch, ch.avatar);
-            else ctx.saveCharacterDebounced?.(ch);
-        } catch (e) { console.warn(`[${MODULE_NAME}] character save failed`, e); }
+			//createOrEditCharacter only accepts an event - this call doesn't work this way  
+			//if (typeof ctx.createOrEditCharacter === 'function') await ctx.createOrEditCharacter(ch, ch.avatar);
+            //else ctx.saveCharacterDebounced?.(ch);
+			//} catch (e) { console.warn(`[${MODULE_NAME}] character save failed`, e); }
+            ch.data = ch.data && typeof ch.data === 'object' ? ch.data : {};
+            ch.data.extensions = ch.data.extensions && typeof ch.data.extensions === 'object'
+                ? ch.data.extensions : {};
+            const res = await fetch('/api/characters/merge-attributes', {
+                method: 'POST',
+                headers: ctx.getRequestHeaders(),
+                body: JSON.stringify({
+                    avatar: ch.avatar,
+                    data: { extensions: { world } },
+                }),
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            ch.data.extensions.world = world;
+        } catch (e) {
+            console.warn(`[${MODULE_NAME}] character primary lore save failed`, e);
+            toast('error', 'Could not save character primary lorebook.');
+            return;
+        }
     } else {
         await loadWiModule();
         const wiObj = wiLive();
