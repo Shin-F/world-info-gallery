@@ -532,3 +532,8 @@ dialog.popup.wig-bp-host {
     .wig-bp-editor-cols { grid-template-columns: 1fr; }
     .wig-bp-col-side { position: static; }
 }
+
+/* Keep SillyTavern’s inline display override confined to editor mode. */
+#world_popup.wig-gallery-open > #world_popup_entries_list {
+    display: none !important;
+}
