@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.5] - 2026-12-26
+### Changed
+Hid global settings by default, now includes a button to open them.
+Gallery images used to call low-resolution thumbnails of personas / characters that the lorebook was linked to. It now fetches the original image, with the thumbnail as a fallback.
+
+### Added
+Entry folders now display as tabs for easier navigation. The 'All' tab retains the exact original functionality.
+
 ## [1.4.4] - 2026-12-25
 ### Changed
 - When used in RedBird Toolbox's classic Lorebook view, opening a chat would automatically open the character's lorebook, displaying its entries in the vanilla editor and pushing the gallery far down below it. It will now not show, allowing WIG to be used as normal in RedBird's classic lorebook view.
