@@ -2349,6 +2349,65 @@ function renderEntryList(listEl, book, entries) {
         listEl.appendChild(empty);
     }
     listEl.scrollTop = scrollTop;
+    if (bp.focusUid != null) focusEntry(listEl, bp.focusUid);
+}
+
+// Keep one editor per row so draft tracking, Save and native controls
+// behave identically in both views. The DOM order reflects filter + sort.
+function focusButton(label, icon, cls, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.className = `menu_button ${cls} fa-solid ${icon}`;
+    button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        action();
+    });
+    return button;
+}
+
+function focusEntry(list, uid) {
+    const bp = state.bp;
+    const body = list.closest('.wig-bp-body');
+    if (!body || !bp) return;
+    const rows = $$('.wig-bp-entry', list);
+    const index = rows.findIndex(row => row.dataset.uid === uid);
+    const previous = $('.wig-focused', list);
+    if (previous) {
+        previous.classList.remove('wig-focused');
+        previous.draggable = !previous.classList.contains('open');
+    }
+    $('.wig-focus-nav', body)?.remove();
+    body.classList.toggle('wig-focusing', index >= 0);
+    if (index < 0) {
+        bp.focusUid = null;
+        list.scrollTop = bp.beforeFocus ?? 0;
+        previous?.querySelector('.wig-focus-btn')?.focus({ preventScroll: true });
+        return;
+    }
+    if (bp.focusUid == null) bp.beforeFocus = list.scrollTop;
+    bp.focusUid = uid;
+    const row = rows[index];
+    row.classList.add('wig-focused');
+    row.draggable = false;
+    row.ensureEditor();
+    const nav = document.createElement('div');
+    nav.className = 'wig-focus-nav';
+    const back = focusButton('Back to entries', 'fa-arrow-left', 'wig-return', () => focusEntry(list, null));
+    const caption = document.createElement('strong');
+    caption.textContent = $('.wig-bp-entry-title', row).textContent;
+    caption.title = caption.textContent;
+    const prev = focusButton('Previous entry', 'fa-chevron-left', 'wig-prev', () => focusEntry(list, rows[index - 1].dataset.uid));
+    const next = focusButton('Next entry', 'fa-chevron-right', 'wig-next', () => focusEntry(list, rows[index + 1].dataset.uid));
+    prev.disabled = index === 0;
+    next.disabled = index === rows.length - 1;
+    back.classList.remove('fa-solid', 'fa-arrow-left');
+    back.textContent = '← Entries';
+    nav.append(back, caption, prev, `${index + 1} / ${rows.length}`, next);
+    list.before(nav);
+    list.scrollTop = 0;
+    back.focus({ preventScroll: true });
 }
 
 function folderMenu(book, folder, anchor) {
@@ -2441,14 +2500,20 @@ function buildEntryRow(book, e) {
         entryMenu(book, e, kebab);
     });
 
-    head.append(grip, enabled, ttl, meta, kebab);
+    row.ensureEditor = () => {
+        if (!$('.wig-bp-editor', row)) row.appendChild(buildEntryEditor(book, e));
+    };
+    const focus = focusButton('Focus mode', 'fa-expand', 'wig-focus-btn', () => {
+        focusEntry(row.closest('.wig-bp-list'), row.dataset.uid);
+    });
+    head.append(grip, enabled, ttl, meta, focus, kebab);
     head.addEventListener('click', () => {
         const open = !row.classList.contains('open');
         row.classList.toggle('open', open);
         row.draggable = !open; // don't fight text selection / accidental drags while editing
         if (open) {
             bp?.expanded.add(e.uid);
-            if (!$('.wig-bp-editor', row)) row.appendChild(buildEntryEditor(book, e));
+            row.ensureEditor();
         } else {
             bp?.expanded.delete(e.uid);
         }
@@ -3215,6 +3280,7 @@ function buildEntryEditor(book, e) {
     });
     const closeBtn = mkPopupBtn('fa-xmark', 'Close', () => {
         const row = ed.closest('.wig-bp-entry');
+        if (row?.classList.contains('wig-focused')) return focusEntry(row.closest('.wig-bp-list'), null);
         row?.classList.remove('open');
         state.bp?.expanded.delete(e.uid);
         if (row) row.draggable = true;
@@ -4086,43 +4152,79 @@ function wireGlobalListeners() {
 }
 
 // ---------------------------------------------------------- UI injection
-// Keep the controls in the drawer: Select2 attaches its dropdown to body,
-// which would be inert behind a modal dialog.
+// Host actions in WIG, not the native header (hidden in RedBird's shell).
+// A nonmodal top-layer popover escapes transformed/clipped PTMT panes
+// without detaching ST's live controls or changing their event ancestry.
 function injectGlobalSettings() {
     const panel = document.getElementById('wiTopBlock');
-    const header = document.getElementById('WI_panel_pin_div')?.parentElement;
-    if (!panel || !header || document.getElementById('wig-global-settings')) return;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.id = 'wig-global-settings';
-    button.className = 'menu_button fa-solid fa-sliders';
-    button.title = 'Global World Info settings';
-    button.setAttribute('aria-label', button.title);
-    button.setAttribute('aria-controls', panel.id);
-    header.append(button);
-    panel.classList.add('wig-global-popup');
-    const toggle = (open) => {
-        button.setAttribute('aria-expanded', String(open));
+    if (!panel) return;
+    const buttons = [];
+    let anchor;
+    let dropdown;
+    let parent;
+    function toggle(open) {
+        if (!open && dropdown) {
+            jq('#world_info').select2('close');
+            dropdown.$dropdownParent = parent;
+            dropdown = null;
+        }
+        for (const b of buttons) b.setAttribute('aria-expanded', String(open));
         panel.classList.toggle('wig-open', open);
-    };
+        if (!open) {
+            if (panel.hidePopover && panel.matches(':popover-open')) panel.hidePopover();
+            return;
+        }
+        panel.showPopover?.();
+        // Select2 normally appends to body, underneath the browser top layer.
+        const adapter = jq('#world_info').data('select2')?.dropdown;
+        if (adapter?.$dropdownParent) {
+            dropdown = adapter;
+            parent = adapter.$dropdownParent;
+            adapter.$dropdownParent = jq(panel);
+        }
+    }
+    for (const id of ['wig-actions', 'wig-editor-bar']) {
+        const bar = document.getElementById(id);
+        if (!bar || bar.querySelector('.wig-global-button')) continue;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.id = id === 'wig-actions' ? 'wig-global-settings' : 'wig-editor-global-settings';
+        button.className = 'wig-global-button menu_button fa-solid fa-sliders';
+        button.title = 'Global World Info settings';
+        button.setAttribute('aria-label', button.title);
+        button.setAttribute('aria-controls', panel.id);
+        bar.append(button);
+        buttons.push(button);
+        button.addEventListener('click', () => {
+            anchor = button;
+            toggle(!panel.classList.contains('wig-open'));
+        });
+    }
+    if (!buttons.length) return;
+    panel.classList.add('wig-global-popup');
+    if (panel.showPopover) panel.popover = 'manual';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'menu_button wig-global-close';
+    close.textContent = 'Close';
+    close.onclick = () => { toggle(false); anchor?.focus(); };
+    panel.prepend(close);
     toggle(false);
-    button.addEventListener('click', () => toggle(!panel.classList.contains('wig-open')));
     document.addEventListener('pointerdown', (event) => {
         if (!panel.classList.contains('wig-open') || panel.contains(event.target)
-            || button.contains(event.target) || event.target.closest('.select2-container')) return;
+            || event.target.closest('.wig-global-button, .select2-container')) return;
         toggle(false);
     }, true);
     document.addEventListener('keydown', (event) => {
         if (event.key !== 'Escape' || !panel.classList.contains('wig-open')
-            || document.querySelector('.select2-container--open, dialog[open]')) return;
+            || panel.querySelector('.select2-container--open, dialog[open]')) return;
         event.stopPropagation();
         toggle(false);
-        button.focus();
+        anchor?.focus();
     }, true);
 }
 
 function injectHeaderButtons() {
-    injectGlobalSettings();
     const popup = document.getElementById('world_popup');
     if (!popup || document.getElementById('wig-editor-bar')) return;
     // Current ST has no stable editor-header ID to hook into, so editor view
@@ -4170,6 +4272,7 @@ function injectGallery() {
         </div>
         <div id="wig-grid"></div>`;
     popup.appendChild(wrap);
+    injectGlobalSettings();
 
     document.getElementById('wig-search').addEventListener('input', debounce((e) => {
         state.search = e.target.value.trim();
