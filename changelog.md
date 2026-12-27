@@ -7,11 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.4.5] - 2026-12-26
 ### Changed
-Hid global settings by default, now includes a button to open them.
-Gallery images used to call low-resolution thumbnails of personas / characters that the lorebook was linked to. It now fetches the original image, with the thumbnail as a fallback.
+- Hid global settings by default, now includes a button to open them.
+- Gallery images used to call low-resolution thumbnails of personas / characters that the lorebook was linked to. It now fetches the original image, with the thumbnail as a fallback.
 
 ### Added
-Entry folders now display as tabs for easier navigation. The 'All' tab retains the exact original functionality.
+- Entry folders now display as tabs for easier navigation. The 'All' tab retains the exact original functionality.
 
 ## [1.4.4] - 2026-12-25
 ### Changed
