@@ -1,5 +1,34 @@
 /* ===================== World Info Gallery ===================== */
 
+#wig-global-settings { margin-inline-start: auto; flex-shrink: 0; }
+#wiTopBlock.wig-global-popup { display: none !important; }
+#wiTopBlock.wig-global-popup.wig-open {
+    display: block !important; position: absolute; z-index: 100; right: 2%;
+    width: min(96%, 40rem); max-height: min(70vh, 80%); overflow: auto;
+    padding: 12px; box-sizing: border-box; text-align: left;
+    border: 1px solid var(--SmartThemeBorderColor); border-radius: 10px;
+    background: var(--SmartThemeBlurTintColor, #222); backdrop-filter: blur(20px);
+    box-shadow: 0 10px 30px #0008;
+}
+#wiTopBlock.wig-global-popup .inline-drawer-toggle { display: none !important; }
+#wiTopBlock.wig-global-popup .inline-drawer-content { display: block !important; }
+#wiTopBlock.wig-global-popup > .range-block { width: 100%; margin-bottom: 8px; }
+
+.wig-folder-tabs {
+    display: flex; flex: 0 0 auto; gap: 5px; overflow-x: auto;
+    max-width: 100%; padding: 4px 0 7px; scrollbar-width: thin;
+}
+.wig-folder-tabs button {
+    flex: none; max-width: 80%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font: inherit; font-size: .9em; padding: 5px 10px; border-radius: 7px;
+    color: inherit; background: transparent; border: 1px solid var(--SmartThemeBorderColor); cursor: pointer;
+}
+.wig-folder-tabs button:is(:hover, [aria-pressed="true"], .wig-drop-target) {
+    border-color: var(--SmartThemeQuoteColor);
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor) 18%, transparent);
+}
+.wig-folder-tabs button[aria-pressed="true"] { font-weight: bold; }
+
 /* ---- View switching ---- */
 /* Gallery-first. ST's WI editor markup was restructured (#world_popup_header
    and #world_popup_form no longer exist — the select row, entries list and
