@@ -1,10 +1,12 @@
 /* ===================== World Info Gallery ===================== */
 
-#wig-global-settings { margin-inline-start: auto; flex-shrink: 0; }
+.wig-global-button { margin-inline-start: auto; flex-shrink: 0; }
+#wiTopBlock.wig-global-popup > .wig-global-close { margin: 0 0 8px auto; }
 #wiTopBlock.wig-global-popup { display: none !important; }
 #wiTopBlock.wig-global-popup.wig-open {
-    display: block !important; position: absolute; z-index: 100; right: 2%;
-    width: min(96%, 40rem); max-height: min(70vh, 80%); overflow: auto;
+    display: block !important; position: fixed !important; inset: 0 !important;
+    margin: auto !important; z-index: 10000; color: var(--SmartThemeBodyColor, white);
+    width: min(94vw, 40rem) !important; height: fit-content; max-height: 85dvh; overflow: auto;
     padding: 12px; box-sizing: border-box; text-align: left;
     border: 1px solid var(--SmartThemeBorderColor); border-radius: 10px;
     background: var(--SmartThemeBlurTintColor, #222); backdrop-filter: blur(20px);
@@ -281,6 +283,18 @@
     outline: 2px solid var(--SmartThemeQuoteColor);
     outline-offset: -2px;
 }
+
+/* Focus uses the existing popup and its scrollable entry list. */
+.wig-focusing :is(.wig-bp-side, .wig-bp-tabs, .wig-bp-tools, .wig-folder-tabs,
+    .wig-bp-folder-head, .wig-bp-entry-head, .wig-bp-entry:not(.wig-focused),
+    .wig-bp-folder:not(:has(.wig-focused))) { display: none !important; }
+.wig-focusing .wig-bp-folder.collapsed .wig-bp-folder-body { display: block; }
+.wig-focusing .wig-focused > .wig-bp-editor { display: flex !important; border: 0; }
+.wig-focusing .wig-bp-content { min-height: clamp(180px, 36dvh, 540px); }
+.wig-focus-nav { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; }
+.wig-focus-nav strong { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wig-focus-nav button:disabled { opacity: .35; cursor: default; }
+.wig-bp-entry-head .wig-focus-btn { flex: none; margin: 0; padding: 4px; }
 
 /* ---- Extension settings ---- */
 .wig-settings-note { font-size: 0.85em; opacity: 0.7; margin-top: 6px; }
