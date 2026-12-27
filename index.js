@@ -672,6 +672,26 @@ async function schedulePopupTokens(book, entries) {
 }
 
 // ---------------------------------------------------------- covers
+function linkedCover(type, file) {
+    const base = type === 'persona' ? '/User%20Avatars/' : '/characters/';
+    return { url: base + encodeURIComponent(file), fallback: safeThumb(type, file) };
+}
+
+function showCover(im, cover, name, cov) {
+    let fallback = cov.fallback;
+    im.onerror = () => {
+        if (fallback) {
+            im.src = fallback;
+            fallback = null;
+            return;
+        }
+        im.remove();
+        addCoverPlaceholder(cover, name);
+    };
+    im.src = cov.url;
+    cover.appendChild(im);
+}
+
 function coverFor(name, bindings) {
     const s = getSettings();
     if (s.covers[name]) return { url: s.covers[name] };
@@ -679,16 +699,16 @@ function coverFor(name, bindings) {
     try {
         if (bindings.has('character')) {
             const primary = primaryCharFor(name);
-            if (primary?.avatar) return { url: safeThumb('avatar', primary.avatar) };
+            if (primary?.avatar) return linkedCover('avatar', primary.avatar);
             // Aux-only book: derive from a character that links it
             const key = extraCharsFor(name)[0];
             const extra = key && (ctx.characters ?? []).find(
                 (c) => String(c.avatar ?? '').replace(/\.[^.]+$/, '') === key);
-            if (extra?.avatar) return { url: safeThumb('avatar', extra.avatar) };
+            if (extra?.avatar) return linkedCover('avatar', extra.avatar);
         }
         if (bindings.has('persona')) {
             const id = findPersonaByBook(name);
-            if (id) return { url: safeThumb('persona', id) };
+            if (id) return linkedCover('persona', id);
         }
         // Chat-bound book: derive from the character that OWNS the binding
         // chat — the remembered link's owner — not the current chat's
@@ -703,7 +723,7 @@ function coverFor(name, bindings) {
             const ch = owner && !String(owner).startsWith('group:')
                 ? (ctx.characters ?? []).find((c) => c.avatar === owner)
                 : null;
-            if (ch?.avatar) return { url: safeThumb('avatar', ch.avatar) };
+            if (ch?.avatar) return linkedCover('avatar', ch.avatar);
         }
     } catch { /* fall through */ }
     return null;
@@ -1500,9 +1520,7 @@ function buildCard(c) {
     if (cov) {
         const im = document.createElement('img');
         im.loading = 'lazy';
-        im.src = cov.url;
-        im.onerror = () => { im.remove(); addCoverPlaceholder(cover, c.name); };
-        cover.appendChild(im);
+        showCover(im, cover, c.name, cov);
     } else addCoverPlaceholder(cover, c.name);
 
     const badges = document.createElement('div');
@@ -1906,9 +1924,7 @@ function renderPopupHead() {
     cover.style.setProperty('--wig-hue', String(hueFromString(name)));
     if (cov) {
         const im = document.createElement('img');
-        im.src = cov.url;
-        im.onerror = () => { im.remove(); addCoverPlaceholder(cover, name); };
-        cover.appendChild(im);
+        showCover(im, cover, name, cov);
     } else addCoverPlaceholder(cover, name);
     const cam = document.createElement('i');
     cam.className = 'fa-solid fa-camera wig-bp-cover-cam';
@@ -2036,10 +2052,12 @@ async function renderPopupEntriesPage() {
     }
     sort.value = bp.sort;
     find.append(search, sort);
-    const addEntryBtn = mkPopupBtn('fa-plus', 'Entry', () => addEntry(book));
+    const addEntryBtn = mkPopupBtn('fa-plus', 'Entry', () => addEntry(book, bp.folder ?? null));
     const addFolderBtn = mkPopupBtn('fa-folder-plus', 'Folder', () => newFolder(book));
     const collapseBtn = mkPopupBtn('fa-compress', '', () => setAllFoldersCollapsed(book, true), 'Collapse all folders');
     const expandBtn = mkPopupBtn('fa-expand', '', () => setAllFoldersCollapsed(book, false), 'Expand all folders');
+    collapseBtn.classList.add('wig-overview-control');
+    expandBtn.classList.add('wig-overview-control');
     tools.append(find, addEntryBtn, addFolderBtn, collapseBtn, expandBtn);
 
     const list = document.createElement('div');
@@ -2145,13 +2163,65 @@ function renderEntryList(listEl, book, entries) {
         if (!groups.has(f)) groups.set(f, []);
         groups.get(f).push(e);
     }
-    const folderNames = new Set([...groups.keys()].filter(Boolean));
+    const folderNames = new Set(entries.map(folderOf).filter(Boolean));
     // Include empty folders persisted in folderOrder so they render even
     // before any entry is assigned to them.
     for (const f of (s.folderOrder[book] ?? [])) folderNames.add(f);
     const order = orderedFolders(book, folderNames);
     for (const f of order) if (!groups.has(f)) groups.set(f, []);
 
+    // undefined = grouped overview; null = entries without a folder.
+    const tabs = document.createElement('div');
+    tabs.className = 'wig-folder-tabs';
+    tabs.setAttribute('role', 'group');
+    tabs.setAttribute('aria-label', 'Filter by folder');
+    const previous = listEl.previousElementSibling;
+    const left = previous?.classList.contains('wig-folder-tabs') ? previous.scrollLeft : 0;
+    if (previous?.classList.contains('wig-folder-tabs')) previous.remove();
+    if (!order.length || (bp.folder != null && !folderNames.has(bp.folder))) bp.folder = undefined;
+    if (order.length) {
+        listEl.before(tabs);
+        for (const folder of [undefined, ...order, null]) {
+            const all = folder === undefined;
+            const tab = document.createElement('button');
+            tab.type = 'button';
+            const label = all ? 'All' : folder ?? 'Ungrouped';
+            const count = all ? matching.length : groups.get(folder)?.length ?? 0;
+            tab.textContent = `${label} · ${count}`;
+            tab.title = label;
+            tab.setAttribute('aria-pressed', String(bp.folder === folder));
+            tab.addEventListener('click', () => {
+                if (bp.folder === folder) return;
+                bp.folder = folder;
+                listEl.scrollTop = 0;
+                renderEntryList(listEl, book, entries);
+                const active = listEl.previousElementSibling.querySelector('[aria-pressed="true"]');
+                active.focus({ preventScroll: true });
+                active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            });
+            if (!all) {
+                tab.addEventListener('dragover', (ev) => {
+                    if (bp.draggingUid == null) return;
+                    ev.preventDefault();
+                    tab.classList.add('wig-drop-target');
+                });
+                tab.addEventListener('dragleave', () => tab.classList.remove('wig-drop-target'));
+                tab.addEventListener('drop', (ev) => {
+                    if (bp.draggingUid == null) return;
+                    ev.preventDefault();
+                    const uid = bp.draggingUid;
+                    bp.draggingUid = null;
+                    clearDragIndicators();
+                    void moveEntries(book, [uid], folder);
+                });
+            }
+            tabs.append(tab);
+        }
+        tabs.scrollLeft = left;
+    }
+    for (const control of listEl.parentElement.querySelectorAll('.wig-overview-control')) {
+        control.style.display = bp.folder === undefined ? '' : 'none';
+    }
     listEl.replaceChildren();
 
     const makeFolderBlock = (folder /* string|null */) => {
@@ -2266,8 +2336,12 @@ function renderEntryList(listEl, book, entries) {
         return block;
     };
 
-    for (const f of order) if (groups.has(f)) listEl.appendChild(makeFolderBlock(f));
-    if (groups.has(null)) listEl.appendChild(makeFolderBlock(null));
+    if (bp.folder === undefined) {
+        for (const f of order) if (!q || groups.get(f).length) listEl.appendChild(makeFolderBlock(f));
+        if (groups.has(null)) listEl.appendChild(makeFolderBlock(null));
+    } else {
+        for (const entry of groups.get(bp.folder) ?? []) listEl.appendChild(buildEntryRow(book, entry));
+    }
     if (!listEl.childElementCount) {
         const empty = document.createElement('div');
         empty.className = 'wig-bp-empty';
@@ -3391,6 +3465,7 @@ async function renameFolder(book, oldName) {
         if (lm.collapsed && oldName in lm.collapsed) { lm.collapsed[nn] = lm.collapsed[oldName]; delete lm.collapsed[oldName]; }
         saveSettings();
     }
+    if (state.bp?.folder === oldName) state.bp.folder = nn;
     void moved;
     renderGallery();
     state.bp?.rerender?.();
@@ -3481,7 +3556,6 @@ function moveFolderOrder(book, folderName, dir) {
     saveSettings();
     state.bp?.rerender?.();
 }
-
 async function folderPickerPopup(book, uids, anchor) {
     const info = await getBookInfo(book);
     const items = orderedFolders(book, new Set(info.folders.keys())).map((f) => ({
@@ -4012,7 +4086,43 @@ function wireGlobalListeners() {
 }
 
 // ---------------------------------------------------------- UI injection
+// Keep the controls in the drawer: Select2 attaches its dropdown to body,
+// which would be inert behind a modal dialog.
+function injectGlobalSettings() {
+    const panel = document.getElementById('wiTopBlock');
+    const header = document.getElementById('WI_panel_pin_div')?.parentElement;
+    if (!panel || !header || document.getElementById('wig-global-settings')) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'wig-global-settings';
+    button.className = 'menu_button fa-solid fa-sliders';
+    button.title = 'Global World Info settings';
+    button.setAttribute('aria-label', button.title);
+    button.setAttribute('aria-controls', panel.id);
+    header.append(button);
+    panel.classList.add('wig-global-popup');
+    const toggle = (open) => {
+        button.setAttribute('aria-expanded', String(open));
+        panel.classList.toggle('wig-open', open);
+    };
+    toggle(false);
+    button.addEventListener('click', () => toggle(!panel.classList.contains('wig-open')));
+    document.addEventListener('pointerdown', (event) => {
+        if (!panel.classList.contains('wig-open') || panel.contains(event.target)
+            || button.contains(event.target) || event.target.closest('.select2-container')) return;
+        toggle(false);
+    }, true);
+    document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || !panel.classList.contains('wig-open')
+            || document.querySelector('.select2-container--open, dialog[open]')) return;
+        event.stopPropagation();
+        toggle(false);
+        button.focus();
+    }, true);
+}
+
 function injectHeaderButtons() {
+    injectGlobalSettings();
     const popup = document.getElementById('world_popup');
     if (!popup || document.getElementById('wig-editor-bar')) return;
     // Current ST has no stable editor-header ID to hook into, so editor view
