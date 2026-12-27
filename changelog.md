@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-26
+### Added
+- Focus mode: use the expand button on an entry to write in the full book popup. Previous and next follow the current folder, filter and list order. Return with ← Entries; drafts remain unsaved until saved explicitly.
+
+### Fixed
+- Global settings now open above docked panes. Both WIG toolbars include the button even when RedBird hides SillyTavern's original header.
+
 ## [1.4.5] - 2026-12-26
 ### Changed
 - Hid global settings by default, now includes a button to open them.
