@@ -757,7 +757,7 @@ function resizeImage(file, maxW = 400, maxH = 560) {
             URL.revokeObjectURL(url);
             resolve(canvas.toDataURL('image/jpeg', 0.85));
         };
-        img.onerror = reject;
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Invalid image')); };
         img.src = url;
     });
 }
@@ -1574,7 +1574,7 @@ function buildCard(c) {
             title.title = open ? 'Tap to shorten' : 'Tap to show full name';
         });
     }
-
+	
     const meta = document.createElement('div');
     meta.className = 'wig-meta';
     const entSpan = document.createElement('span');
@@ -2121,7 +2121,7 @@ async function renderPopupEntriesPage() {
             (e.key ?? []).length, (e.keysecondary ?? []).length,
             e.constant ? 1 : 0, e.vectorized ? 1 : 0,
             e.position ?? 0, e.order ?? 0, folderOf(e) ?? '',
-            String(e.outletName ?? ''),
+            String(e.outletName ?? ''), JSON.stringify(e.extensions?.wig_image),
         ].join('\u0001')).join('\u0002');
         const folderPart = (gs.folderOrder[book] ?? []).join('\u0001');
         const collapsePart = Object.entries(gs.collapsedFolders[book] ?? {})
@@ -2201,9 +2201,10 @@ function renderEntryList(listEl, book, entries) {
     tabs.className = 'wig-folder-tabs';
     tabs.setAttribute('role', 'group');
     tabs.setAttribute('aria-label', 'Filter by folder');
-    const previous = listEl.previousElementSibling;
-    const left = previous?.classList.contains('wig-folder-tabs') ? previous.scrollLeft : 0;
-    if (previous?.classList.contains('wig-folder-tabs')) previous.remove();
+    // Focus navigation sits between the folder tabs and the list during refreshes.
+    const previous = $$(':scope > .wig-folder-tabs', listEl.parentElement);
+    const left = previous.at(-1)?.scrollLeft ?? 0;
+    previous.forEach(strip => strip.remove());
     if (!order.length || (bp.folder != null && !folderNames.has(bp.folder))) bp.folder = undefined;
     if (order.length) {
         listEl.before(tabs);
@@ -2221,7 +2222,7 @@ function renderEntryList(listEl, book, entries) {
                 bp.folder = folder;
                 listEl.scrollTop = 0;
                 renderEntryList(listEl, book, entries);
-                const active = listEl.previousElementSibling.querySelector('[aria-pressed="true"]');
+                const active = listEl.parentElement.querySelector(':scope > .wig-folder-tabs [aria-pressed="true"]');
                 active.focus({ preventScroll: true });
                 active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             });
@@ -2466,6 +2467,119 @@ function setAllFoldersCollapsed(book, collapsed) {
 }
 
 // ------------------------------- entry rows + inline editor
+// Only resolve local filenames, never URLs supplied by an imported book.
+function entryImage(e) {
+    const { type, file } = e.extensions?.wig_image ?? {};
+    if (typeof file !== 'string' || !file || /[\\/\x00-\x1f]/.test(file) || /^\.+$/.test(file)) return null;
+    if (type === 'upload' && /^worldinfo-gallery_entry_[0-9a-f]{24}\.jpg$/.test(file)) {
+        return { url: `/user/images/${MODULE_NAME}/${file}` };
+    }
+    if (type === 'avatar' || type === 'persona') return linkedCover(type, file);
+    return null;
+}
+
+async function setEntryImage(book, uid, image) {
+    const bp = state.bp;
+    try {
+        const data = await ctx.loadWorldInfo(book);
+        const entry = data?.entries?.[uid];
+        if (!entry) return toast('warning', 'Entry no longer exists.');
+        if (image) {
+            entry.extensions ??= {};
+            entry.extensions.wig_image = image;
+        } else if (entry.extensions) {
+            delete entry.extensions.wig_image;
+        }
+        await ctx.saveWorldInfo(book, data);
+        if (bp && bp === state.bp && bp.name === book) await bp.rerender();
+    } catch (error) {
+        console.error(`[${MODULE_NAME}] entry image`, error);
+        toast('error', 'Could not save entry image.');
+    }
+}
+
+function pickEntryImage(save) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/jpeg,image/png,image/webp,image/gif,image/avif';
+    input.onchange = async () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        try {
+            // A fresh filename keeps duplicates and copied books independent.
+            const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+            const url = await uploadCover(`entry_${id}`, await resizeImage(file, 1200, 1600));
+            const filename = url.split('?')[0].split('/').pop();
+            if (filename !== `${MODULE_NAME}_entry_${id}.jpg`) throw new Error('Unexpected upload path');
+            await save({ type: 'upload', file: filename });
+        } catch (error) {
+            console.error(`[${MODULE_NAME}] entry upload`, error);
+            toast('error', 'Could not upload image. The previous image was kept.');
+        }
+    };
+    input.click();
+}
+
+function entryImageMenu(book, e, anchor) {
+    const save = image => setEntryImage(book, e.uid, image);
+    const link = (type) => {
+        const choices = type === 'persona'
+            ? Object.entries(ctxNow().powerUserSettings?.personas ?? {})
+            : (ctxNow().characters ?? []).filter(c => c?.avatar && c.avatar !== 'none').map(c => [c.avatar, c.name]);
+        if (!choices.length) return toast('warning', 'No matching avatars available.');
+        const items = choices.map(([file, name]) => ({
+            label: name ? `${name} · ${file}` : file,
+            img: safeThumb(type, file),
+            action: () => save({ type, file }),
+        }));
+        showMenu([{ type: 'search', placeholder: 'Find by name or file…' }, ...items], anchor);
+    };
+    showMenu([
+        { icon: 'fa-upload', label: 'Upload image…', action: () => pickEntryImage(save) },
+        { icon: 'fa-user', label: 'Link character…', action: () => link('avatar') },
+        { icon: 'fa-user-tag', label: 'Link persona…', action: () => link('persona') },
+        ...(e.extensions?.wig_image ? [{ icon: 'fa-unlink', label: 'Remove image', action: () => save(null) }] : []),
+    ], anchor);
+}
+
+function entryPortrait(e, image, cls) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `wig-entry-photo ${cls}`;
+    button.title = `Preview image: ${entryTitle(e)}`;
+    const img = new Image();
+    img.alt = entryTitle(e);
+    img.loading = 'lazy';
+    img.draggable = false;
+    let fallback = image.fallback;
+    img.onerror = () => {
+        if (fallback) { img.src = fallback; fallback = null; return; }
+        button.title = 'Image unavailable — replace or remove it in Entry image';
+        img.remove();
+        button.textContent = '?';
+    };
+    img.src = image.url;
+    button.append(img);
+    button.onclick = event => {
+        event.stopPropagation();
+        const dialog = document.createElement('dialog');
+        dialog.className = 'wig-image-preview';
+        const large = new Image();
+        large.src = img.src;
+        large.alt = img.alt;
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'menu_button';
+        close.textContent = 'Close';
+        dialog.append(large, close);
+        dialog.onclick = () => dialog.close();
+        dialog.onclose = () => dialog.remove();
+        menuHost(button).append(dialog);
+        dialog.showModal();
+    };
+    return button;
+}
+
 function buildEntryRow(book, e) {
     const bp = state.bp;
     const row = document.createElement('div');
@@ -2532,7 +2646,10 @@ function buildEntryRow(book, e) {
     const focus = focusButton('Focus mode', 'fa-expand', 'wig-focus-btn', () => {
         focusEntry(row.closest('.wig-bp-list'), row.dataset.uid);
     });
-    head.append(grip, enabled, ttl, meta, focus, kebab);
+    head.append(grip, enabled);
+    const image = entryImage(e);
+    if (image) head.append(entryPortrait(e, image, 'wig-entry-thumb'));
+    head.append(ttl, meta, focus, kebab);
     head.addEventListener('click', () => {
         const open = !row.classList.contains('open');
         row.classList.toggle('open', open);
@@ -2609,6 +2726,7 @@ async function doTransfer(fromBook, uids, toBook, move) {
 
 function entryMenu(book, e, anchor) {
     showMenu([
+        { icon: 'fa-image', label: 'Entry image…', action: () => entryImageMenu(book, e, anchor) },
         // Sub-menus anchor to the kebab (stable), never the clicked row —
         // the row's menu is removed from the DOM before this action runs,
         // and a detached element's rect is all zeros.
@@ -2901,7 +3019,10 @@ function buildEntryEditor(book, e) {
     comment.placeholder = 'Title / memo';
     const rowTitle = document.createElement('div');
     rowTitle.className = 'wig-bp-editor-row';
-    rowTitle.append(fld('Title', comment));
+    const portrait = entryImage(e);
+    if (portrait) rowTitle.append(entryPortrait(e, portrait, 'wig-entry-portrait'));
+    const manage = focusButton('Entry image', 'fa-image', 'wig-image-manage', () => entryImageMenu(book, e, manage));
+    rowTitle.append(fld('Title', comment), manage);
 
     // ---- Keys + logic
     const keys = document.createElement('input');
