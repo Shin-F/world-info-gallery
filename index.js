@@ -716,15 +716,30 @@ function coverFor(name, bindings) {
         // closed. Live binding → current chat's owner; otherwise the first
         // remembered link. Group-owned chats have no single character and
         // fall through to the placeholder.
-        if (bindings.has('chat')) {
-            const live = ctxNow();
-            const boundHere = live.chatMetadata?.world_info === name;
-            const owner = boundHere ? chatOwnerKey() : rememberedChatLinks(name)[0]?.o;
-            const ch = owner && !String(owner).startsWith('group:')
-                ? (ctx.characters ?? []).find((c) => c.avatar === owner)
-                : null;
-            if (ch?.avatar) return linkedCover('avatar', ch.avatar);
-        }
+		 if (bindings.has('chat') || bindings.has('chat+')) {
+            let owner = null;
+			if (bindings.has('chat')) {
+				const live = ctxNow();
+				const boundHere = live.chatMetadata?.world_info === name;
+				owner = boundHere ? chatOwnerKey() : rememberedChatLinks(name)[0]?.o;
+			}
+			if (!owner && bindings.has('chat+')) {
+                if (isAuxForCurrentChat(name)) owner = chatOwnerKey();
+                else {
+                    for (const [key, arr] of Object.entries(getSettings().chatAux ?? {})) {
+                        if (Array.isArray(arr) && arr.includes(name)) {
+                            owner = key.split('::')[0] || null;
+                            break;
+                        }
+                    }
+                }
+            }
+			const ch = owner && !String(owner).startsWith('group:')
+					? (ctx.characters ?? []).find((c) => c.avatar === owner)
+					: null;
+				if (ch?.avatar) return linkedCover('avatar', ch.avatar);
+			}
+
     } catch { /* fall through */ }
     return null;
 }
