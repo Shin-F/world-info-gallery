@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-12-26
+### Added
+- Tap-expand clamped book titles without having to open books to see the full name, for mobile users. Addition by Targren.
+- Aux books take the cover from the current character (if bound), or grabs one, addition by Targren.
+
 ## [1.5.0] - 2026-12-26
 ### Added
 - Focus mode: use the expand button on an entry to write in the full book popup. Previous and next follow the current folder, filter and list order. Return with ← Entries; drafts remain unsaved until saved explicitly.
