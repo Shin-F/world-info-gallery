@@ -1548,6 +1548,17 @@ function buildCard(c) {
     const title = document.createElement('div');
     title.className = 'wig-title';
     title.textContent = c.name;
+    // Mobile has no hover tooltip; long names are CSS-clamped. Tap the title
+    // to expand/collapse the full string without opening the book.
+    if (String(c.name).length > 24) {
+        title.classList.add('wig-title-trunc');
+        title.title = 'Tap to show full name';
+        title.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const open = title.classList.toggle('expanded');
+            title.title = open ? 'Tap to shorten' : 'Tap to show full name';
+        });
+    }
 
     const meta = document.createElement('div');
     meta.className = 'wig-meta';
