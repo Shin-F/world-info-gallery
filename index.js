@@ -3510,15 +3510,27 @@ async function duplicateEntry(book, uid) {
     const data = await ctx.loadWorldInfo(book);
     const src = data?.entries?.[uid];
     if (!data || !src) return;
-    const copy = await makeNewEntry(data);
-    const clone = structuredClone(src);
-    for (const k of Object.keys(copy)) copy[k] = clone[k] ?? copy[k];
-    //See notes in makeNewEntry on how this can go wrong. Now it's handled safely by makeNewEntry()
-    //copy.uid = (Object.values(data.entries).map((e) => Number(e.uid)).reduce((a, b) => Math.max(a, b), -1)) + 1;
-    const copyUid = copy.uid;
+    // ST's blank-entry factory inserts into the book immediately. A duplicate
+    // needs no defaults: clone the complete saved entry and insert it once.
+    let displayIndex = 0;
+    for (const [key, entry] of Object.entries(data.entries)) {
+        const id = Number(entry?.uid);
+        if (entry?.uid == null || !Number.isSafeInteger(id) || id < 0 || String(id) !== key) {
+            toast('error', 'Duplicate cancelled: entry IDs do not match their keys. Back up and check this lorebook first.');
+            return;
+        }
+        const index = Number(entry.displayIndex ?? id);
+        if (Number.isSafeInteger(index)) displayIndex = Math.max(displayIndex, index + 1);
+    }
+    let copyUid = 0;
+    while (Object.hasOwn(data.entries, copyUid)) copyUid++;
+    const copy = structuredClone(src);
+    copy.uid = copyUid;
+    copy.displayIndex = displayIndex;
     copy.comment = `${entryTitle(src)} (copy)`.slice(0, 100);
     data.entries[copy.uid] = copy;
     await ctx.saveWorldInfo(book, data);
+    mirrorToLM(book, [copyUid], folderOf(copy));
     invalidateBooks(book);
     renderGallery();
     state.bp?.rerender?.();
